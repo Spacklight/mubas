@@ -4,7 +4,9 @@ import {
   Bell,
   BookOpen,
   Compass,
+  Gamepad2,
   House,
+  LayoutDashboard,
   Library,
   LifeBuoy,
   MessageCircle,
@@ -37,16 +39,18 @@ const SIDE: NavDef[] = [
   { to: "/campus", label: "Home", icon: House, exact: true },
   { to: "/campus/reels", label: "Zapa Content", icon: Play, exact: false },
   { to: "/campus/discover", label: "Discover", icon: Compass, exact: false },
+  { to: "/campus/messages", label: "Messages", icon: MessageCircle, exact: false },
+  { to: "/campus/entertainment", label: "Entertainment", icon: Gamepad2, exact: false },
+  { to: "/campus/dashboard", label: "Dashboard", icon: LayoutDashboard, exact: false },
   { to: "/campus/communities", label: "Communities", icon: Users, exact: false },
   { to: "/campus/ai", label: "Zapa AI", icon: Sparkles, exact: false },
-  { to: "/campus/ads", label: "Zapa Ads", icon: Megaphone, exact: false },
-  { to: "/campus/watch", label: "Zapa Watch", icon: Play, exact: false },
   { to: "/campus/library", label: "Zapa Library", icon: Library, exact: false },
-  { to: "/campus/messages", label: "Messages", icon: MessageCircle, exact: false },
   { to: "/campus/alerts", label: "Notifications", icon: Bell, exact: false },
 ];
 
 const MORE: NavDef[] = [
+  { to: "/campus/dashboard", label: "Creator Dashboard", icon: LayoutDashboard, exact: false },
+  { to: "/campus/entertainment", label: "Zapa Entertainment", icon: Gamepad2, exact: false },
   { to: "/campus/ai", label: "Zapa AI", icon: Sparkles, exact: false },
   { to: "/campus/ads", label: "Zapa Ads", icon: Megaphone, exact: false },
   { to: "/campus/messages", label: "Messages", icon: MessageCircle, exact: false },
@@ -176,7 +180,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {ready ? (
         <div className="fixed inset-x-0 bottom-0 z-30 md:hidden">
-          <Dock path={path} unreadNotes={campus.unreadNotes} />
+          <Dock path={path} unreadNotes={campus.unreadNotes} unreadMessages={campus.unreadMessages} />
         </div>
       ) : null}
 

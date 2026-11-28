@@ -192,24 +192,56 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
 
   return (
     <div className="panel flex h-[calc(100vh-11rem)] min-h-96 flex-col overflow-hidden md:h-[calc(100vh-9rem)]">
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <button type="button" aria-label="Back" onClick={onBack} className="grid size-11 place-items-center md:hidden"><ArrowLeft className="size-5" /></button>
-        <Avatar name={title || "?"} size="size-10" />
-        <h2 className="truncate font-semibold">{title || "Chat"}</h2>
+      <header className="flex items-center gap-2 border-b border-line bg-card px-2 py-2.5">
+        <button type="button" aria-label="Back" onClick={onBack} className="grid size-10 place-items-center rounded-full hover:bg-sand-soft md:hidden">
+          <ArrowLeft className="size-5" />
+        </button>
+        <div className="relative">
+          <Avatar name={title || "?"} size="size-10" />
+          <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-card bg-emerald-500" title="Online" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-semibold leading-tight">{title || "Chat"}</h2>
+          <p className="text-[11px] text-emerald-600">Online</p>
+        </div>
       </header>
-      <div className="flex-1 overflow-y-auto px-3 py-3">
-        {loading ? <Skeleton rows={3} /> : error ? <LoadError message={error} onRetry={() => void load()} /> : messages.length === 0 ? <p className="py-10 text-center text-sm text-muted">Say hello 👋</p> : (
-          <ul className="grid gap-2">
+      <div className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_20%_20%,rgba(59,130,246,0.04),transparent_50%),radial-gradient(circle_at_80%_80%,rgba(16,185,129,0.04),transparent_50%)] px-3 py-3">
+        {loading ? (
+          <Skeleton rows={3} />
+        ) : error ? (
+          <LoadError message={error} onRetry={() => void load()} />
+        ) : messages.length === 0 ? (
+          <p className="py-10 text-center text-sm text-muted">Say hello 👋</p>
+        ) : (
+          <ul className="grid gap-1.5">
             {messages.map((m) => (
               <li key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
-                <div className={`group max-w-[82%] rounded-2xl px-3 py-2 text-sm ${m.mine ? "bg-navy text-on-navy" : "bg-sand-soft text-ink"}`}>
+                <div
+                  className={`group relative max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${
+                    m.mine
+                      ? "rounded-br-md bg-denim text-on-denim"
+                      : "rounded-bl-md bg-card text-ink ring-1 ring-line"
+                  }`}
+                >
                   {!m.mine ? <p className="mb-0.5 text-xs font-semibold text-denim-deep">{m.author}</p> : null}
-                  {m.replyTo ? <p className="mb-1 rounded-lg bg-black/10 px-2 py-0.5 text-xs opacity-80">Reply to #{m.replyTo}</p> : null}
-                  <p className={`whitespace-pre-wrap break-words ${m.removed ? "italic opacity-70" : ""}`}>{m.removed ? "Message removed" : m.body}</p>
-                  <p className="mt-1 flex items-center justify-end gap-2 text-[11px] opacity-70">
+                  {m.replyTo ? (
+                    <p className="mb-1 rounded-lg bg-black/10 px-2 py-0.5 text-xs opacity-80">Reply to #{m.replyTo}</p>
+                  ) : null}
+                  <p className={`whitespace-pre-wrap break-words ${m.removed ? "italic opacity-70" : ""}`}>
+                    {m.removed ? "Message removed" : m.body}
+                  </p>
+                  <p className={`mt-1 flex items-center justify-end gap-2 text-[10px] ${m.mine ? "text-on-denim/70" : "text-muted"}`}>
                     {ago(m.createdAt)}
-                    {!m.removed ? <button type="button" onClick={() => setReplyTo(m)} className="underline">Reply</button> : null}
-                    {m.mine && !m.removed ? <button type="button" aria-label="Delete message" onClick={() => void remove(m.id)}><Trash2 className="size-3.5" /></button> : null}
+                    {!m.removed ? (
+                      <button type="button" onClick={() => setReplyTo(m)} className="underline opacity-80 hover:opacity-100">
+                        Reply
+                      </button>
+                    ) : null}
+                    {m.mine && !m.removed ? (
+                      <button type="button" aria-label="Delete message" onClick={() => void remove(m.id)}>
+                        <Trash2 className="size-3.5 opacity-70 hover:opacity-100" />
+                      </button>
+                    ) : null}
                   </p>
                 </div>
               </li>
@@ -218,11 +250,33 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
         )}
         <div ref={bottom} />
       </div>
-      <form onSubmit={(e) => void send(e)} className="border-t border-line p-2">
-        {replyTo ? <p className="mb-1 flex items-center justify-between rounded-lg bg-denim-soft px-2 py-1 text-xs">Replying to {replyTo.author}<button type="button" onClick={() => setReplyTo(null)} className="font-semibold">Cancel</button></p> : null}
-        <div className="flex gap-2">
-          <input className={input} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a message" aria-label="Message" maxLength={4000} />
-          <button className={btn} disabled={sending || !body.trim()} aria-label="Send"><Send className="size-4" /></button>
+      <form onSubmit={(e) => void send(e)} className="border-t border-line bg-card p-2">
+        {replyTo ? (
+          <p className="mb-1.5 flex items-center justify-between rounded-lg bg-denim-soft px-2.5 py-1.5 text-xs">
+            <span>
+              Replying to <strong>{replyTo.author}</strong>
+            </span>
+            <button type="button" onClick={() => setReplyTo(null)} className="font-semibold text-denim-deep">
+              Cancel
+            </button>
+          </p>
+        ) : null}
+        <div className="flex items-center gap-2">
+          <input
+            className={`${input} flex-1 rounded-full py-2.5`}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Type a message..."
+            aria-label="Message"
+            maxLength={4000}
+          />
+          <button
+            className={`${btn} size-11 shrink-0 rounded-full p-0`}
+            disabled={sending || !body.trim()}
+            aria-label="Send"
+          >
+            <Send className="size-4" />
+          </button>
         </div>
       </form>
     </div>

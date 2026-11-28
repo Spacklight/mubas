@@ -91,7 +91,7 @@ const TAG = /#[\p{L}\p{N}_]+/gu;
 
 function Reels() {
   const search = Route.useSearch();
-  const { profile, unreadNotes } = useCampus();
+  const { profile, unreadNotes, unreadMessages } = useCampus();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [tab, setTab] = useState<ContentTabId>(search.tab ?? "for-you");
   const [items, setItems] = useState<ShowcaseItem[]>([]);
@@ -246,7 +246,7 @@ function Reels() {
         ))}
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 z-30 md:hidden"><Dock path={path} unreadNotes={unreadNotes} dark /></div>
+      <div className="absolute inset-x-0 bottom-0 z-30 md:hidden"><Dock path={path} unreadNotes={unreadNotes} unreadMessages={unreadMessages} dark /></div>
 
       {commentsFor !== null ? <CommentsSheet id={commentsFor} onClose={() => setCommentsFor(null)} onPosted={() => setItems((cur) => cur.map((i) => (i.id === commentsFor ? { ...i, commentCount: i.commentCount + 1 } : i)))} /> : null}
       {moreFor ? <MoreSheet item={moreFor} meId={profile?.userId ?? ""} admin={profile?.role === "admin"} speed={speed} setSpeed={setSpeed} onClose={() => setMoreFor(null)} onRemoved={() => { setItems((cur) => cur.filter((i) => i.id !== moreFor.id)); setMoreFor(null); }} /> : null}
@@ -370,18 +370,29 @@ function Slide({ item, index, active, near, muted, speed, meId, onToggleMute, on
         </span>
       </div>
 
-      <div className="absolute bottom-44 right-1.5 z-10 grid gap-0.5 text-center md:bottom-52 md:gap-2">
-        <Rail label="Like" onClick={() => void a.like()} text={compact(a.likes)}><ThumbsUp className={`size-6 md:size-8 ${a.liked ? "fill-denim text-denim" : ""}`} /></Rail>
-        <Rail label="Comments" onClick={onComments} text={compact(item.commentCount)}><MessageCircle className="size-6 md:size-8" /></Rail>
-        <Rail label="Share" onClick={() => void a.share()} text={compact(a.shares)}><Share2 className="size-6 md:size-8" /></Rail>
-        <Rail label={a.saved ? "Unsave" : "Save"} onClick={() => void a.save()} text="Save"><Bookmark className={`size-6 md:size-8 ${a.saved ? "fill-white" : ""}`} /></Rail>
-        <Rail label="More" onClick={onMore}><MoreHorizontal className="size-6 md:size-8" /></Rail>
+      <div className="absolute bottom-40 right-1 z-10 grid gap-0 text-center md:bottom-52 md:gap-2">
+        <Rail label="Like" onClick={() => void a.like()} text={compact(a.likes)}><ThumbsUp className={`size-5 md:size-8 ${a.liked ? "fill-denim text-denim" : ""}`} /></Rail>
+        <Rail label="Comments" onClick={onComments} text={compact(item.commentCount)}><MessageCircle className="size-5 md:size-8" /></Rail>
+        <Rail label="Share" onClick={() => void a.share()} text={compact(a.shares)}><Share2 className="size-5 md:size-8" /></Rail>
+        <Rail label={a.saved ? "Unsave" : "Save"} onClick={() => void a.save()} text="Save"><Bookmark className={`size-5 md:size-8 ${a.saved ? "fill-white" : ""}`} /></Rail>
+        <Rail label="More" onClick={onMore}><MoreHorizontal className="size-5 md:size-8" /></Rail>
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 z-10 grid gap-1.5 px-3 pb-[4.9rem] pr-16 md:gap-2 md:pb-6 md:pr-20">
-        <div className="flex items-center gap-2.5">
-          <Link to="/campus/people/$userId" params={{ userId: item.userId }} className="flex min-w-0 items-center gap-2.5"><Avatar name={item.author} size="size-9 md:size-12" /><span className="truncate text-base font-bold md:text-lg">{item.author}</span></Link>
-          {!own ? <button type="button" onClick={() => void a.follow()} className={`shrink-0 rounded-full border px-4 py-1 text-sm font-bold md:px-5 md:py-1.5 md:text-base ${a.following ? "border-white/40 bg-white/20" : "border-white"}`}>{a.following ? "Following" : "Follow"}</button> : null}
+      <div className="absolute inset-x-0 bottom-0 z-10 grid gap-1.5 px-3 pb-[4.9rem] pr-14 md:gap-2 md:pb-6 md:pr-20">
+        <div className="flex min-w-0 items-center gap-2">
+          <Link to="/campus/people/$userId" params={{ userId: item.userId }} className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+            <Avatar name={item.author} size="size-8 md:size-12" />
+            <span className="truncate text-sm font-bold md:text-lg">{item.author}</span>
+          </Link>
+          {!own ? (
+            <button
+              type="button"
+              onClick={() => void a.follow()}
+              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-bold md:px-5 md:py-1.5 md:text-base ${a.following ? "border-white/40 bg-white/20" : "border-white"}`}
+            >
+              {a.following ? "Following" : "Follow"}
+            </button>
+          ) : null}
         </div>
         <p className={`text-pretty text-[0.95rem] font-semibold leading-snug drop-shadow md:text-lg ${expanded ? "" : "line-clamp-2"}`}>{item.kind === "post" ? "" : item.title}{caption ? <><br />{caption}</> : null}</p>
         {tags.length ? (
@@ -405,9 +416,9 @@ function Slide({ item, index, active, near, muted, speed, meId, onToggleMute, on
 
 function Rail({ label, onClick, text, children }: { label: string; onClick: () => void; text?: string; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} className="grid min-h-11 min-w-11 place-items-center gap-0 text-xs font-bold drop-shadow-lg md:min-h-12 md:min-w-12 md:text-sm">
+    <button type="button" onClick={onClick} aria-label={label} className="grid min-h-9 min-w-9 place-items-center gap-0 text-[10px] font-bold drop-shadow-lg md:min-h-12 md:min-w-12 md:text-sm">
       {children}
-      {text ? <span>{text}</span> : null}
+      {text ? <span className="leading-none">{text}</span> : null}
     </button>
   );
 }

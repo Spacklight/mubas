@@ -83,6 +83,22 @@ function Person() {
             </div>
           ) : null}
 
+          {/* Real stats */}
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-sand-soft py-2 text-center">
+              <p className="text-lg font-bold text-denim-deep">{p.followerCount ?? 0}</p>
+              <p className="text-[11px] text-muted">Followers</p>
+            </div>
+            <div className="rounded-xl bg-sand-soft py-2 text-center">
+              <p className="text-lg font-bold text-denim-deep">{p.friendCount ?? 0}</p>
+              <p className="text-[11px] text-muted">Friends</p>
+            </div>
+            <div className="rounded-xl bg-sand-soft py-2 text-center">
+              <p className="text-lg font-bold text-denim-deep">{data.posts.length}</p>
+              <p className="text-[11px] text-muted">Posts</p>
+            </div>
+          </div>
+
           {p.restricted ? <p className="mt-4 rounded-xl bg-sand-soft px-3 py-2 text-sm text-muted">This profile is visible to friends only.</p> : (
             <div className="mt-4 grid gap-3">
               {p.bio ? <p className="text-pretty">{p.bio}</p> : null}

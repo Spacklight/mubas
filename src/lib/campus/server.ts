@@ -1452,13 +1452,16 @@ export const sendMessage = createServerFn({ method: "POST" })
     const parsed = parse(
       z.object({
         conversationId: z.number().int().positive(),
-        body: z.string().trim().min(1, "Write a message.").max(4000),
-        attachmentUrl: z.string().max(500).optional(),
+        body: z.string().trim().max(4000).optional().default(""),
+        attachmentUrl: z.string().max(2_500_000).optional(),
         replyTo: z.number().int().positive().optional(),
       }),
       data,
     );
     if ("ok" in parsed) return parsed;
+    const bodyText = (parsed.body ?? "").trim();
+    const rawAttach = parsed.attachmentUrl?.trim() || "";
+    if (!bodyText && !rawAttach) return fail("Write a message or attach a file.");
     const { sql } = await db();
     const me = await active(sql, context.userId);
     if (isFail(me)) return me;
@@ -1469,8 +1472,22 @@ export const sendMessage = createServerFn({ method: "POST" })
       where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
     `;
     if (!member[0]) return fail("That conversation is not yours.");
-    const link = parsed.attachmentUrl?.trim() ? cleanHttpUrl(parsed.attachmentUrl) : null;
-    if (parsed.attachmentUrl?.trim() && !link) return fail("Attachment links must start with http or https.");
+    let link: string | null = null;
+    if (rawAttach) {
+      const http = cleanHttpUrl(rawAttach);
+      if (http) link = http;
+      else if (
+        rawAttach.startsWith("data:image/") ||
+        rawAttach.startsWith("data:audio/") ||
+        rawAttach.startsWith("data:application/pdf") ||
+        rawAttach.startsWith("data:video/")
+      ) {
+        if (rawAttach.length > 2_400_000) return fail("That attachment is too large for chat. Use a smaller file.");
+        link = rawAttach;
+      } else {
+        return fail("Attachment must be an image, audio, PDF, video, or an http(s) link.");
+      }
+    }
     const others = await sql<Row>`
       select user_id from conversation_members
       where conversation_id = ${parsed.conversationId} and user_id <> ${context.userId}
@@ -1480,9 +1497,10 @@ export const sendMessage = createServerFn({ method: "POST" })
         return fail("Someone in this chat has blocked the conversation.");
       }
     }
+    const storedBody = bodyText ? cleanText(bodyText, 4000) : link ? "📎 Attachment" : "";
     await sql`
       insert into messages (conversation_id, user_id, body, attachment_url, reply_to)
-      values (${parsed.conversationId}, ${context.userId}, ${cleanText(parsed.body, 4000)}, ${link}, ${parsed.replyTo ?? null})
+      values (${parsed.conversationId}, ${context.userId}, ${storedBody}, ${link}, ${parsed.replyTo ?? null})
     `;
     for (const other of others) {
       await notify(
@@ -1490,7 +1508,7 @@ export const sendMessage = createServerFn({ method: "POST" })
         str(other, "user_id"),
         "message",
         "New message",
-        `${me.fullName}: ${cleanText(parsed.body, 80)}`,
+        `${me.fullName}: ${cleanText(bodyText || "sent an attachment", 80)}`,
         `/campus/messages?thread=${parsed.conversationId}`,
       );
     }

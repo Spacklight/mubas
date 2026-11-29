@@ -67,6 +67,16 @@ function usePath() {
   return useRouterState({ select: (state) => state.location.pathname });
 }
 
+function useInMessageThread() {
+  return useRouterState({
+    select: (state) => {
+      if (state.location.pathname !== "/campus/messages") return false;
+      const t = (state.location.search as { thread?: unknown })?.thread;
+      return t !== undefined && t !== null && t !== "";
+    },
+  });
+}
+
 function active(path: string, to: string, exact: boolean) {
   if (exact) return path === "/campus" || path === "/campus/";
   return path === to || path.startsWith(`${to}/`);
@@ -74,6 +84,7 @@ function active(path: string, to: string, exact: boolean) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePath();
+  const inThread = useInMessageThread();
   const navigate = useNavigate();
   const campus = useCampus();
   const [more, setMore] = useState(false);
@@ -123,7 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-navy px-3 py-2 text-on-navy md:bg-paper/95 md:text-ink md:backdrop-blur">
+        <header className={`sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-navy px-3 py-2 text-on-navy md:bg-paper/95 md:text-ink md:backdrop-blur ${inThread ? "hidden" : ""}`}>
           <div className="md:hidden">
             <Logo to={ready ? "/campus" : "/"} compact />
           </div>
@@ -156,7 +167,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className={`px-3 py-4 md:px-6 md:pb-10 ${path.startsWith("/campus/messages") ? "pb-4" : "pb-28"}`}>
+        <main className={`${inThread ? "px-0 py-0 md:px-6 md:py-4" : "px-3 py-4 md:px-6"} ${path.startsWith("/campus/messages") ? "pb-0 md:pb-10" : "pb-28 md:pb-10"}`}>
           {campus.loading ? (
             <div className="h-48 animate-pulse rounded-card bg-line" />
           ) : campus.error ? (

@@ -133,6 +133,12 @@ export type ConversationCard = {
   lastBody: string;
   lastAt: string;
   unread: number;
+  peerUserId: string | null;
+  peerAvatar: string | null;
+  peerLastSeen: string | null;
+  peerTyping: boolean;
+  peerRecording: boolean;
+  peerOnline: boolean;
 };
 
 export type ChatMessage = {

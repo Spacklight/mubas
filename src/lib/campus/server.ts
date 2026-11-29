@@ -1295,20 +1295,60 @@ async function conversationList(sql: Sql, me: string): Promise<ConversationCard[
         select count(*)::int from messages m
         where m.conversation_id = c.id and m.user_id <> ${me} and m.deleted_at is null
           and (cm.last_read_at is null or m.created_at > cm.last_read_at)
-      ) as unread
+      ) as unread,
+      (
+        select m.user_id from conversation_members m
+        where m.conversation_id = c.id and m.user_id <> ${me}
+        order by m.user_id limit 1
+      ) as peer_user_id,
+      (
+        select p.avatar_data from conversation_members m
+        join profiles p on p.user_id = m.user_id
+        where m.conversation_id = c.id and m.user_id <> ${me}
+        order by m.user_id limit 1
+      ) as peer_avatar,
+      (
+        select p.last_seen from conversation_members m
+        join profiles p on p.user_id = m.user_id
+        where m.conversation_id = c.id and m.user_id <> ${me}
+        order by m.user_id limit 1
+      ) as peer_last_seen,
+      (
+        select case when m.typing_until is not null and m.typing_until > now() then true else false end
+        from conversation_members m
+        where m.conversation_id = c.id and m.user_id <> ${me}
+        order by m.typing_until desc nulls last limit 1
+      ) as peer_typing,
+      (
+        select case when m.recording_until is not null and m.recording_until > now() then true else false end
+        from conversation_members m
+        where m.conversation_id = c.id and m.user_id <> ${me}
+        order by m.recording_until desc nulls last limit 1
+      ) as peer_recording
     from conversations c
     join conversation_members cm on cm.conversation_id = c.id and cm.user_id = ${me}
     order by last_at desc nulls last, c.created_at desc
   `;
-  return rows.map((row) => ({
-    id: num(row, "id"),
-    kind: str(row, "kind") === "group" ? "group" : "direct",
-    title: str(row, "title"),
-    others: str(row, "others"),
-    lastBody: str(row, "last_body"),
-    lastAt: str(row, "last_at"),
-    unread: num(row, "unread"),
-  }));
+  const onlineCutoff = Date.now() - 3 * 60 * 1000; // 3 minutes
+  return rows.map((row) => {
+    const lastSeen = nullable(row, "peer_last_seen");
+    const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= onlineCutoff);
+    return {
+      id: num(row, "id"),
+      kind: str(row, "kind") === "group" ? "group" : "direct",
+      title: str(row, "title"),
+      others: str(row, "others"),
+      lastBody: str(row, "last_body"),
+      lastAt: str(row, "last_at"),
+      unread: num(row, "unread"),
+      peerUserId: nullable(row, "peer_user_id"),
+      peerAvatar: nullable(row, "peer_avatar"),
+      peerLastSeen: lastSeen,
+      peerTyping: flag(row, "peer_typing"),
+      peerRecording: flag(row, "peer_recording"),
+      peerOnline: online,
+    };
+  });
 }
 
 export const listConversations = createServerFn({ method: "GET" })
@@ -1412,9 +1452,12 @@ export const getThread = createServerFn({ method: "POST" })
     `;
     const meta = await sql<Row>`select id, kind, title from conversations where id = ${parsed.conversationId}`;
     const peer = await sql<Row>`
-      select last_read_at from conversation_members
-      where conversation_id = ${parsed.conversationId} and user_id <> ${context.userId}
-      order by last_read_at desc nulls last limit 1
+      select cm.last_read_at, cm.typing_until, cm.recording_until, cm.user_id,
+        p.full_name, p.avatar_data, p.last_seen
+      from conversation_members cm
+      join profiles p on p.user_id = cm.user_id
+      where cm.conversation_id = ${parsed.conversationId} and cm.user_id <> ${context.userId}
+      order by cm.last_read_at desc nulls last limit 1
     `;
     const rows = await sql<Row>`
       select m.id, m.user_id, m.body, m.attachment_url, m.reply_to, m.deleted_at, m.created_at, p.full_name
@@ -1433,13 +1476,27 @@ export const getThread = createServerFn({ method: "POST" })
       removed: Boolean(nullable(row, "deleted_at")),
       createdAt: str(row, "created_at"),
     }));
+    const peerRow = peer[0] ?? {};
+    const lastSeen = nullable(peerRow, "last_seen");
+    const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= Date.now() - 3 * 60 * 1000);
+    const typingUntil = nullable(peerRow, "typing_until");
+    const recordingUntil = nullable(peerRow, "recording_until");
+    const peerTyping = Boolean(typingUntil && new Date(typingUntil).getTime() > Date.now());
+    const peerRecording = Boolean(recordingUntil && new Date(recordingUntil).getTime() > Date.now());
     return {
       ok: true as const,
       conversation: {
         id: num(meta[0] ?? {}, "id"),
         kind: str(meta[0] ?? {}, "kind") === "group" ? "group" : "direct",
         title: str(meta[0] ?? {}, "title"),
-        peerReadAt: nullable(peer[0] ?? {}, "last_read_at"),
+        peerReadAt: nullable(peerRow, "last_read_at"),
+        peerUserId: nullable(peerRow, "user_id"),
+        peerName: nullable(peerRow, "full_name"),
+        peerAvatar: nullable(peerRow, "avatar_data"),
+        peerLastSeen: lastSeen,
+        peerOnline: online,
+        peerTyping,
+        peerRecording,
       },
       messages,
     };
@@ -1553,6 +1610,50 @@ export const leaveConversation = createServerFn({ method: "POST" })
     if ((left[0]?.n ?? 0) === 0) {
       await sql`delete from messages where conversation_id = ${parsed.conversationId}`;
       await sql`delete from conversations where id = ${parsed.conversationId}`;
+    }
+    return { ok: true as const };
+  });
+
+
+export const setChatPresence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => input)
+  .handler(async ({ data, context }) => {
+    const parsed = parse(
+      z.object({
+        conversationId: z.number().int().positive(),
+        typing: z.boolean().optional(),
+        recording: z.boolean().optional(),
+      }),
+      data,
+    );
+    if ("ok" in parsed) return parsed;
+    const { sql } = await db();
+    const member = await sql<Row>`
+      select 1 as hit from conversation_members
+      where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
+    `;
+    if (!member[0]) return fail("That conversation is not yours.");
+    await sql`update profiles set last_seen = now() where user_id = ${context.userId}`;
+    // Presence windows: typing ~6s, recording ~12s
+    if (parsed.recording) {
+      await sql`
+        update conversation_members
+        set recording_until = now() + interval '12 seconds', typing_until = null
+        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
+      `;
+    } else if (parsed.typing) {
+      await sql`
+        update conversation_members
+        set typing_until = now() + interval '6 seconds', recording_until = null
+        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
+      `;
+    } else {
+      await sql`
+        update conversation_members
+        set typing_until = null, recording_until = null
+        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
+      `;
     }
     return { ok: true as const };
   });

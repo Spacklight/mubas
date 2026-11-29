@@ -156,7 +156,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="px-3 py-4 pb-28 md:px-6 md:pb-10">
+        <main className={`px-3 py-4 md:px-6 md:pb-10 ${path.startsWith("/campus/messages") ? "pb-4" : "pb-28"}`}>
           {campus.loading ? (
             <div className="h-48 animate-pulse rounded-card bg-line" />
           ) : campus.error ? (
@@ -178,7 +178,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      {ready ? (
+      {ready && !path.startsWith("/campus/messages") ? (
         <div className="fixed inset-x-0 bottom-0 z-30 md:hidden">
           <Dock path={path} unreadNotes={campus.unreadNotes} unreadMessages={campus.unreadMessages} />
         </div>

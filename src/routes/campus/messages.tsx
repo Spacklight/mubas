@@ -24,7 +24,7 @@ import {
   Play,
   Pause,
 } from "lucide-react";
-import { createGroup, deleteMessage, getDiscover, getThread, listConversations, sendMessage } from "@/lib/campus/server";
+import { createGroup, deleteMessage, getDiscover, getThread, leaveConversation, listConversations, sendMessage } from "@/lib/campus/server";
 import type { ChatMessage, ConversationCard } from "@/lib/campus/types";
 import { ago } from "@/lib/campus/logic";
 import { failureMessage } from "@/lib/campus/email-auth";
@@ -51,14 +51,26 @@ function Messages() {
   const open = (id: number | undefined) => void navigate({ to: "/campus/messages", search: { thread: id } });
 
   return (
-    <div className="mx-auto grid max-w-5xl gap-0 md:grid-cols-[20rem_minmax(0,1fr)] md:gap-4">
+    <div className={`mx-auto grid max-w-5xl ${thread ? "md:grid-cols-[20rem_minmax(0,1fr)] md:gap-4" : ""}`}>
       <section className={`${thread ? "hidden md:block" : ""}`}>
-        <div className="mb-3 flex items-center justify-between px-1">
-          <h1 className="font-display text-2xl font-bold md:text-3xl">Messages</h1>
-          <button type="button" className={btnGhost} onClick={() => setCreating((v) => !v)}>
-            <Plus className="size-4" /> Group
-          </button>
-        </div>
+        {!thread ? (
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">Chats</h1>
+              <p className="text-xs text-muted">Friends and groups · swipe left to remove</p>
+            </div>
+            <button type="button" className={`${btn} gap-1.5 rounded-full px-3 py-2 text-sm`} onClick={() => setCreating((v) => !v)}>
+              <Plus className="size-4" /> New group
+            </button>
+          </div>
+        ) : (
+          <div className="mb-3 flex items-center justify-between px-1">
+            <h1 className="font-display text-xl font-bold">Messages</h1>
+            <button type="button" className={btnGhost} onClick={() => setCreating((v) => !v)}>
+              <Plus className="size-4" /> Group
+            </button>
+          </div>
+        )}
         {creating ? (
           <NewGroup
             onDone={(id) => {
@@ -69,48 +81,25 @@ function Messages() {
           />
         ) : null}
         {list.loading && !list.data ? (
-          <Skeleton rows={4} />
+          <Skeleton rows={5} />
         ) : list.error ? (
           <LoadError message={list.error} onRetry={list.reload} />
         ) : list.data && list.data.conversations.length ? (
-          <ul className="grid gap-1">
-            {list.data.conversations.map((c: ConversationCard) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => open(c.id)}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition ${
-                    thread === c.id ? "bg-denim-soft" : "hover:bg-sand-soft"
-                  }`}
-                >
-                  <div className="relative shrink-0">
-                    {c.kind === "group" ? (
-                      <span className="grid size-12 place-items-center rounded-full bg-denim-soft text-denim-deep">
-                        <Users className="size-5" />
-                      </span>
-                    ) : (
-                      <Avatar name={c.title} size="size-12" />
-                    )}
-                    <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-card bg-emerald-500" />
-                  </div>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-semibold">{c.title}</span>
-                      <span className="shrink-0 text-[11px] text-muted">{c.lastAt ? ago(c.lastAt) : ""}</span>
-                    </span>
-                    <span className="mt-0.5 block truncate text-sm text-muted">{c.lastBody || c.others}</span>
-                  </span>
-                  {c.unread > 0 ? (
-                    <span className="grid min-w-5 place-items-center rounded-full bg-denim px-1.5 text-[11px] font-bold text-on-denim">
-                      {c.unread}
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ChatList
+            items={list.data.conversations}
+            activeId={thread}
+            onOpen={open}
+            onRemoved={() => {
+              list.reload();
+              refresh();
+            }}
+          />
         ) : (
-          <p className="panel p-4 text-sm text-muted">No chats yet. Open a classmate's profile and tap Message.</p>
+          <div className="panel grid place-items-center gap-2 p-8 text-center">
+            <Users className="size-10 text-muted" />
+            <p className="font-semibold">No chats yet</p>
+            <p className="text-sm text-muted">Open a classmate&apos;s profile and tap Message, or create a group.</p>
+          </div>
         )}
       </section>
       <section className={thread ? "" : "hidden md:block"}>
@@ -131,6 +120,165 @@ function Messages() {
         )}
       </section>
     </div>
+  );
+}
+
+function ChatList({
+  items,
+  activeId,
+  onOpen,
+  onRemoved,
+}: {
+  items: ConversationCard[];
+  activeId?: number;
+  onOpen: (id: number | undefined) => void;
+  onRemoved: () => void;
+}) {
+  const groups = items.filter((c) => c.kind === "group");
+  const directs = items.filter((c) => c.kind === "direct");
+
+  return (
+    <div className="grid gap-5">
+      {directs.length ? (
+        <section>
+          <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">People</h2>
+          <ul className="grid gap-2">
+            {directs.map((c) => (
+              <SwipeChatRow key={c.id} c={c} active={activeId === c.id} onOpen={() => onOpen(c.id)} onRemoved={onRemoved} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {groups.length ? (
+        <section>
+          <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">Groups</h2>
+          <ul className="grid gap-2">
+            {groups.map((c) => (
+              <SwipeChatRow key={c.id} c={c} active={activeId === c.id} onOpen={() => onOpen(c.id)} onRemoved={onRemoved} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function SwipeChatRow({
+  c,
+  active,
+  onOpen,
+  onRemoved,
+}: {
+  c: ConversationCard;
+  active: boolean;
+  onOpen: () => void;
+  onRemoved: () => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const startX = useRef(0);
+  const dragging = useRef(false);
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await unwrap(leaveConversation({ data: { conversationId: c.id } }));
+      toast.success(c.kind === "group" ? "Left group" : "Chat removed");
+      onRemoved();
+    } catch (reason) {
+      toast.error(failureMessage(reason));
+      setOffset(0);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="relative overflow-hidden rounded-2xl">
+      <div className="absolute inset-y-0 right-0 flex w-24 items-stretch">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void remove()}
+          className="flex flex-1 flex-col items-center justify-center gap-1 bg-danger text-xs font-bold text-white"
+        >
+          <Trash2 className="size-5" />
+          {c.kind === "group" ? "Leave" : "Delete"}
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          if (Math.abs(offset) > 8) return;
+          onOpen();
+        }}
+        onTouchStart={(e) => {
+          startX.current = e.touches[0]?.clientX ?? 0;
+          dragging.current = true;
+        }}
+        onTouchMove={(e) => {
+          if (!dragging.current) return;
+          const x = e.touches[0]?.clientX ?? startX.current;
+          const dx = Math.min(0, Math.max(-96, x - startX.current));
+          setOffset(dx);
+        }}
+        onTouchEnd={() => {
+          dragging.current = false;
+          setOffset((cur) => (cur < -48 ? -96 : 0));
+        }}
+        onMouseDown={(e) => {
+          startX.current = e.clientX;
+          dragging.current = true;
+        }}
+        onMouseMove={(e) => {
+          if (!dragging.current || e.buttons !== 1) return;
+          const dx = Math.min(0, Math.max(-96, e.clientX - startX.current));
+          setOffset(dx);
+        }}
+        onMouseUp={() => {
+          dragging.current = false;
+          setOffset((cur) => (cur < -48 ? -96 : 0));
+        }}
+        onMouseLeave={() => {
+          if (dragging.current) {
+            dragging.current = false;
+            setOffset((cur) => (cur < -48 ? -96 : 0));
+          }
+        }}
+        className={`relative z-10 flex w-full items-center gap-3 border border-line bg-card p-3 text-left shadow-sm transition ${
+          active ? "border-denim ring-2 ring-denim/30" : ""
+        }`}
+        style={{ transform: `translateX(${offset}px)`, transition: dragging.current ? "none" : "transform 0.2s ease" }}
+      >
+        <div className="relative shrink-0">
+          {c.kind === "group" ? (
+            <span className="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-denim to-navy text-on-denim shadow-md">
+              <Users className="size-6" />
+            </span>
+          ) : (
+            <span className="block overflow-hidden rounded-2xl shadow-md">
+              <Avatar name={c.title} size="size-14" />
+            </span>
+          )}
+          <span className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-2 border-card bg-emerald-500" />
+        </div>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="truncate text-base font-semibold">{c.title}</span>
+            <span className="shrink-0 text-[11px] text-muted">{c.lastAt ? ago(c.lastAt) : ""}</span>
+          </span>
+          <span className="mt-0.5 block truncate text-sm text-muted">
+            {c.kind === "group" && c.others ? `${c.others} · ` : ""}
+            {c.lastBody || "No messages yet"}
+          </span>
+        </span>
+        {c.unread > 0 ? (
+          <span className="grid min-w-6 place-items-center rounded-full bg-denim px-2 py-0.5 text-xs font-bold text-on-denim">
+            {c.unread > 99 ? "99+" : c.unread}
+          </span>
+        ) : null}
+      </button>
+    </li>
   );
 }
 
@@ -357,7 +505,7 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
   }
 
   return (
-    <div className="flex h-[calc(100vh-8.5rem)] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-line bg-card md:h-[calc(100vh-7rem)]">
+    <div className="flex h-[calc(100vh-6rem)] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-line bg-card md:h-[calc(100vh-7rem)]">
       <header className="flex items-center gap-2 border-b border-line bg-gradient-to-r from-navy to-denim-deep px-2 py-2.5 text-on-denim">
         <button type="button" aria-label="Back" onClick={onBack} className="grid size-10 place-items-center rounded-full hover:bg-white/10 md:hidden">
           <ArrowLeft className="size-5" />

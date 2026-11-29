@@ -1531,6 +1531,32 @@ export const deleteMessage = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const leaveConversation = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => input)
+  .handler(async ({ data, context }) => {
+    const parsed = parse(z.object({ conversationId: z.number().int().positive() }), data);
+    if ("ok" in parsed) return parsed;
+    const { sql } = await db();
+    const me = await active(sql, context.userId);
+    if (isFail(me)) return me;
+    const gone = await sql<{ conversation_id: number }>`
+      delete from conversation_members
+      where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
+      returning conversation_id
+    `;
+    if (!gone[0]) return fail("That conversation is not yours.");
+    // If no members left, drop the conversation and its messages.
+    const left = await sql<{ n: number }>`
+      select count(*)::int as n from conversation_members where conversation_id = ${parsed.conversationId}
+    `;
+    if ((left[0]?.n ?? 0) === 0) {
+      await sql`delete from messages where conversation_id = ${parsed.conversationId}`;
+      await sql`delete from conversations where id = ${parsed.conversationId}`;
+    }
+    return { ok: true as const };
+  });
+
 function mapVideo(row: Row, me: string): VideoItem {
   return {
     id: num(row, "id"),

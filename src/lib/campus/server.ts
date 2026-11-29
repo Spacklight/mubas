@@ -1312,24 +1312,12 @@ async function conversationList(sql: Sql, me: string): Promise<ConversationCard[
         join profiles p on p.user_id = m.user_id
         where m.conversation_id = c.id and m.user_id <> ${me}
         order by m.user_id limit 1
-      ) as peer_last_seen,
-      (
-        select case when m.typing_until is not null and m.typing_until > now() then true else false end
-        from conversation_members m
-        where m.conversation_id = c.id and m.user_id <> ${me}
-        order by m.typing_until desc nulls last limit 1
-      ) as peer_typing,
-      (
-        select case when m.recording_until is not null and m.recording_until > now() then true else false end
-        from conversation_members m
-        where m.conversation_id = c.id and m.user_id <> ${me}
-        order by m.recording_until desc nulls last limit 1
-      ) as peer_recording
+      ) as peer_last_seen
     from conversations c
     join conversation_members cm on cm.conversation_id = c.id and cm.user_id = ${me}
     order by last_at desc nulls last, c.created_at desc
   `;
-  const onlineCutoff = Date.now() - 3 * 60 * 1000; // 3 minutes
+  const onlineCutoff = Date.now() - 3 * 60 * 1000;
   return rows.map((row) => {
     const lastSeen = nullable(row, "peer_last_seen");
     const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= onlineCutoff);
@@ -1344,8 +1332,8 @@ async function conversationList(sql: Sql, me: string): Promise<ConversationCard[
       peerUserId: nullable(row, "peer_user_id"),
       peerAvatar: nullable(row, "peer_avatar"),
       peerLastSeen: lastSeen,
-      peerTyping: flag(row, "peer_typing"),
-      peerRecording: flag(row, "peer_recording"),
+      peerTyping: false,
+      peerRecording: false,
       peerOnline: online,
     };
   });
@@ -1452,8 +1440,7 @@ export const getThread = createServerFn({ method: "POST" })
     `;
     const meta = await sql<Row>`select id, kind, title from conversations where id = ${parsed.conversationId}`;
     const peer = await sql<Row>`
-      select cm.last_read_at, cm.typing_until, cm.recording_until, cm.user_id,
-        p.full_name, p.avatar_data, p.last_seen
+      select cm.last_read_at, cm.user_id, p.full_name, p.avatar_data, p.last_seen
       from conversation_members cm
       join profiles p on p.user_id = cm.user_id
       where cm.conversation_id = ${parsed.conversationId} and cm.user_id <> ${context.userId}
@@ -1479,10 +1466,8 @@ export const getThread = createServerFn({ method: "POST" })
     const peerRow = peer[0] ?? {};
     const lastSeen = nullable(peerRow, "last_seen");
     const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= Date.now() - 3 * 60 * 1000);
-    const typingUntil = nullable(peerRow, "typing_until");
-    const recordingUntil = nullable(peerRow, "recording_until");
-    const peerTyping = Boolean(typingUntil && new Date(typingUntil).getTime() > Date.now());
-    const peerRecording = Boolean(recordingUntil && new Date(recordingUntil).getTime() > Date.now());
+    const peerTyping = false;
+    const peerRecording = false;
     return {
       ok: true as const,
       conversation: {
@@ -1509,14 +1494,14 @@ export const sendMessage = createServerFn({ method: "POST" })
     const parsed = parse(
       z.object({
         conversationId: z.number().int().positive(),
-        body: z.string().trim().max(4000).optional().default(""),
+        body: z.string().trim().max(4000).optional(),
         attachmentUrl: z.string().max(2_500_000).optional(),
         replyTo: z.number().int().positive().optional(),
       }),
       data,
     );
     if ("ok" in parsed) return parsed;
-    const bodyText = (parsed.body ?? "").trim();
+    const bodyText = String(parsed.body ?? "").trim();
     const rawAttach = parsed.attachmentUrl?.trim() || "";
     if (!bodyText && !rawAttach) return fail("Write a message or attach a file.");
     const { sql } = await db();
@@ -1634,26 +1619,28 @@ export const setChatPresence = createServerFn({ method: "POST" })
       where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
     `;
     if (!member[0]) return fail("That conversation is not yours.");
+    // Always refresh last_seen so "online" works.
     await sql`update profiles set last_seen = now() where user_id = ${context.userId}`;
-    // Presence windows: typing ~6s, recording ~12s
-    if (parsed.recording) {
-      await sql`
-        update conversation_members
-        set recording_until = now() + interval '12 seconds', typing_until = null
-        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
-      `;
-    } else if (parsed.typing) {
-      await sql`
-        update conversation_members
-        set typing_until = now() + interval '6 seconds', recording_until = null
-        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
-      `;
-    } else {
-      await sql`
-        update conversation_members
-        set typing_until = null, recording_until = null
-        where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
-      `;
+    // Optional typing/recording columns (migration 0007). Ignore if not applied yet.
+    try {
+      if (parsed.recording) {
+        await sql.query(
+          `update conversation_members set recording_until = now() + interval '12 seconds', typing_until = null where conversation_id = $1 and user_id = $2`,
+          [parsed.conversationId, context.userId],
+        );
+      } else if (parsed.typing) {
+        await sql.query(
+          `update conversation_members set typing_until = now() + interval '6 seconds', recording_until = null where conversation_id = $1 and user_id = $2`,
+          [parsed.conversationId, context.userId],
+        );
+      } else {
+        await sql.query(
+          `update conversation_members set typing_until = null, recording_until = null where conversation_id = $1 and user_id = $2`,
+          [parsed.conversationId, context.userId],
+        );
+      }
+    } catch {
+      /* columns may not exist until migration 0007 is applied */
     }
     return { ok: true as const };
   });

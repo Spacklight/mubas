@@ -1295,48 +1295,20 @@ async function conversationList(sql: Sql, me: string): Promise<ConversationCard[
         select count(*)::int from messages m
         where m.conversation_id = c.id and m.user_id <> ${me} and m.deleted_at is null
           and (cm.last_read_at is null or m.created_at > cm.last_read_at)
-      ) as unread,
-      (
-        select m.user_id from conversation_members m
-        where m.conversation_id = c.id and m.user_id <> ${me}
-        order by m.user_id limit 1
-      ) as peer_user_id,
-      (
-        select p.avatar_data from conversation_members m
-        join profiles p on p.user_id = m.user_id
-        where m.conversation_id = c.id and m.user_id <> ${me}
-        order by m.user_id limit 1
-      ) as peer_avatar,
-      (
-        select p.last_seen from conversation_members m
-        join profiles p on p.user_id = m.user_id
-        where m.conversation_id = c.id and m.user_id <> ${me}
-        order by m.user_id limit 1
-      ) as peer_last_seen
+      ) as unread
     from conversations c
     join conversation_members cm on cm.conversation_id = c.id and cm.user_id = ${me}
     order by last_at desc nulls last, c.created_at desc
   `;
-  const onlineCutoff = Date.now() - 3 * 60 * 1000;
-  return rows.map((row) => {
-    const lastSeen = nullable(row, "peer_last_seen");
-    const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= onlineCutoff);
-    return {
-      id: num(row, "id"),
-      kind: str(row, "kind") === "group" ? "group" : "direct",
-      title: str(row, "title"),
-      others: str(row, "others"),
-      lastBody: str(row, "last_body"),
-      lastAt: str(row, "last_at"),
-      unread: num(row, "unread"),
-      peerUserId: nullable(row, "peer_user_id"),
-      peerAvatar: nullable(row, "peer_avatar"),
-      peerLastSeen: lastSeen,
-      peerTyping: false,
-      peerRecording: false,
-      peerOnline: online,
-    };
-  });
+  return rows.map((row) => ({
+    id: num(row, "id"),
+    kind: str(row, "kind") === "group" ? "group" : "direct",
+    title: str(row, "title"),
+    others: str(row, "others"),
+    lastBody: str(row, "last_body"),
+    lastAt: str(row, "last_at"),
+    unread: num(row, "unread"),
+  }));
 }
 
 export const listConversations = createServerFn({ method: "GET" })
@@ -1440,11 +1412,9 @@ export const getThread = createServerFn({ method: "POST" })
     `;
     const meta = await sql<Row>`select id, kind, title from conversations where id = ${parsed.conversationId}`;
     const peer = await sql<Row>`
-      select cm.last_read_at, cm.user_id, p.full_name, p.avatar_data, p.last_seen
-      from conversation_members cm
-      join profiles p on p.user_id = cm.user_id
-      where cm.conversation_id = ${parsed.conversationId} and cm.user_id <> ${context.userId}
-      order by cm.last_read_at desc nulls last limit 1
+      select last_read_at from conversation_members
+      where conversation_id = ${parsed.conversationId} and user_id <> ${context.userId}
+      order by last_read_at desc nulls last limit 1
     `;
     const rows = await sql<Row>`
       select m.id, m.user_id, m.body, m.attachment_url, m.reply_to, m.deleted_at, m.created_at, p.full_name
@@ -1463,25 +1433,13 @@ export const getThread = createServerFn({ method: "POST" })
       removed: Boolean(nullable(row, "deleted_at")),
       createdAt: str(row, "created_at"),
     }));
-    const peerRow = peer[0] ?? {};
-    const lastSeen = nullable(peerRow, "last_seen");
-    const online = Boolean(lastSeen && new Date(lastSeen).getTime() >= Date.now() - 3 * 60 * 1000);
-    const peerTyping = false;
-    const peerRecording = false;
     return {
       ok: true as const,
       conversation: {
         id: num(meta[0] ?? {}, "id"),
         kind: str(meta[0] ?? {}, "kind") === "group" ? "group" : "direct",
         title: str(meta[0] ?? {}, "title"),
-        peerReadAt: nullable(peerRow, "last_read_at"),
-        peerUserId: nullable(peerRow, "user_id"),
-        peerName: nullable(peerRow, "full_name"),
-        peerAvatar: nullable(peerRow, "avatar_data"),
-        peerLastSeen: lastSeen,
-        peerOnline: online,
-        peerTyping,
-        peerRecording,
+        peerReadAt: nullable(peer[0] ?? {}, "last_read_at"),
       },
       messages,
     };
@@ -1494,14 +1452,14 @@ export const sendMessage = createServerFn({ method: "POST" })
     const parsed = parse(
       z.object({
         conversationId: z.number().int().positive(),
-        body: z.string().trim().max(4000).optional(),
+        body: z.string().trim().max(4000).optional().default(""),
         attachmentUrl: z.string().max(2_500_000).optional(),
         replyTo: z.number().int().positive().optional(),
       }),
       data,
     );
     if ("ok" in parsed) return parsed;
-    const bodyText = String(parsed.body ?? "").trim();
+    const bodyText = (parsed.body ?? "").trim();
     const rawAttach = parsed.attachmentUrl?.trim() || "";
     if (!bodyText && !rawAttach) return fail("Write a message or attach a file.");
     const { sql } = await db();
@@ -1570,78 +1528,6 @@ export const deleteMessage = createServerFn({ method: "POST" })
       returning id
     `;
     if (!gone[0]) return fail("You can only remove your own message.");
-    return { ok: true as const };
-  });
-
-export const leaveConversation = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((input: unknown) => input)
-  .handler(async ({ data, context }) => {
-    const parsed = parse(z.object({ conversationId: z.number().int().positive() }), data);
-    if ("ok" in parsed) return parsed;
-    const { sql } = await db();
-    const me = await active(sql, context.userId);
-    if (isFail(me)) return me;
-    const gone = await sql<{ conversation_id: number }>`
-      delete from conversation_members
-      where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
-      returning conversation_id
-    `;
-    if (!gone[0]) return fail("That conversation is not yours.");
-    // If no members left, drop the conversation and its messages.
-    const left = await sql<{ n: number }>`
-      select count(*)::int as n from conversation_members where conversation_id = ${parsed.conversationId}
-    `;
-    if ((left[0]?.n ?? 0) === 0) {
-      await sql`delete from messages where conversation_id = ${parsed.conversationId}`;
-      await sql`delete from conversations where id = ${parsed.conversationId}`;
-    }
-    return { ok: true as const };
-  });
-
-
-export const setChatPresence = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator((input: unknown) => input)
-  .handler(async ({ data, context }) => {
-    const parsed = parse(
-      z.object({
-        conversationId: z.number().int().positive(),
-        typing: z.boolean().optional(),
-        recording: z.boolean().optional(),
-      }),
-      data,
-    );
-    if ("ok" in parsed) return parsed;
-    const { sql } = await db();
-    const member = await sql<Row>`
-      select 1 as hit from conversation_members
-      where conversation_id = ${parsed.conversationId} and user_id = ${context.userId}
-    `;
-    if (!member[0]) return fail("That conversation is not yours.");
-    // Always refresh last_seen so "online" works.
-    await sql`update profiles set last_seen = now() where user_id = ${context.userId}`;
-    // Optional typing/recording columns (migration 0007). Ignore if not applied yet.
-    try {
-      if (parsed.recording) {
-        await sql.query(
-          `update conversation_members set recording_until = now() + interval '12 seconds', typing_until = null where conversation_id = $1 and user_id = $2`,
-          [parsed.conversationId, context.userId],
-        );
-      } else if (parsed.typing) {
-        await sql.query(
-          `update conversation_members set typing_until = now() + interval '6 seconds', recording_until = null where conversation_id = $1 and user_id = $2`,
-          [parsed.conversationId, context.userId],
-        );
-      } else {
-        await sql.query(
-          `update conversation_members set typing_until = null, recording_until = null where conversation_id = $1 and user_id = $2`,
-          [parsed.conversationId, context.userId],
-        );
-      }
-    } catch {
-      /* columns may not exist until migration 0007 is applied */
-    }
     return { ok: true as const };
   });
 

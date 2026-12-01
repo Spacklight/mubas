@@ -24,12 +24,12 @@ import {
   Play,
   Pause,
 } from "lucide-react";
-import { createGroup, deleteMessage, getDiscover, getThread, leaveConversation, listConversations, sendMessage, setChatPresence } from "@/lib/campus/server";
+import { createGroup, deleteMessage, getDiscover, getThread, listConversations, sendMessage } from "@/lib/campus/server";
 import type { ChatMessage, ConversationCard } from "@/lib/campus/types";
 import { ago } from "@/lib/campus/logic";
 import { failureMessage } from "@/lib/campus/email-auth";
 import { useCampus } from "@/components/campus-state";
-import { Avatar, AvatarImg, LoadError, Skeleton, unwrap, useLoad } from "@/components/page-kit";
+import { Avatar, LoadError, Skeleton, unwrap, useLoad } from "@/components/page-kit";
 import { btn, btnGhost, ErrorNote, Field, input } from "@/components/ui";
 
 export const Route = createFileRoute("/campus/messages")({
@@ -51,26 +51,14 @@ function Messages() {
   const open = (id: number | undefined) => void navigate({ to: "/campus/messages", search: { thread: id } });
 
   return (
-    <div className={`mx-auto grid max-w-5xl ${thread ? "md:grid-cols-[20rem_minmax(0,1fr)] md:gap-4" : ""}`}>
+    <div className="mx-auto grid max-w-5xl gap-0 md:grid-cols-[20rem_minmax(0,1fr)] md:gap-4">
       <section className={`${thread ? "hidden md:block" : ""}`}>
-        {!thread ? (
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight md:text-3xl">Chats</h1>
-              <p className="text-xs text-muted">Friends and groups · swipe left to remove</p>
-            </div>
-            <button type="button" className={`${btn} gap-1.5 rounded-full px-3 py-2 text-sm`} onClick={() => setCreating((v) => !v)}>
-              <Plus className="size-4" /> New group
-            </button>
-          </div>
-        ) : (
-          <div className="mb-3 flex items-center justify-between px-1">
-            <h1 className="font-display text-xl font-bold">Messages</h1>
-            <button type="button" className={btnGhost} onClick={() => setCreating((v) => !v)}>
-              <Plus className="size-4" /> Group
-            </button>
-          </div>
-        )}
+        <div className="mb-3 flex items-center justify-between px-1">
+          <h1 className="font-display text-2xl font-bold md:text-3xl">Messages</h1>
+          <button type="button" className={btnGhost} onClick={() => setCreating((v) => !v)}>
+            <Plus className="size-4" /> Group
+          </button>
+        </div>
         {creating ? (
           <NewGroup
             onDone={(id) => {
@@ -81,25 +69,48 @@ function Messages() {
           />
         ) : null}
         {list.loading && !list.data ? (
-          <Skeleton rows={5} />
+          <Skeleton rows={4} />
         ) : list.error ? (
           <LoadError message={list.error} onRetry={list.reload} />
         ) : list.data && list.data.conversations.length ? (
-          <ChatList
-            items={list.data.conversations}
-            activeId={thread}
-            onOpen={open}
-            onRemoved={() => {
-              list.reload();
-              refresh();
-            }}
-          />
+          <ul className="grid gap-1">
+            {list.data.conversations.map((c: ConversationCard) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => open(c.id)}
+                  className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition ${
+                    thread === c.id ? "bg-denim-soft" : "hover:bg-sand-soft"
+                  }`}
+                >
+                  <div className="relative shrink-0">
+                    {c.kind === "group" ? (
+                      <span className="grid size-12 place-items-center rounded-full bg-denim-soft text-denim-deep">
+                        <Users className="size-5" />
+                      </span>
+                    ) : (
+                      <Avatar name={c.title} size="size-12" />
+                    )}
+                    <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-card bg-emerald-500" />
+                  </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-semibold">{c.title}</span>
+                      <span className="shrink-0 text-[11px] text-muted">{c.lastAt ? ago(c.lastAt) : ""}</span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm text-muted">{c.lastBody || c.others}</span>
+                  </span>
+                  {c.unread > 0 ? (
+                    <span className="grid min-w-5 place-items-center rounded-full bg-denim px-1.5 text-[11px] font-bold text-on-denim">
+                      {c.unread}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            ))}
+          </ul>
         ) : (
-          <div className="panel grid place-items-center gap-2 p-8 text-center">
-            <Users className="size-10 text-muted" />
-            <p className="font-semibold">No chats yet</p>
-            <p className="text-sm text-muted">Open a classmate&apos;s profile and tap Message, or create a group.</p>
-          </div>
+          <p className="panel p-4 text-sm text-muted">No chats yet. Open a classmate's profile and tap Message.</p>
         )}
       </section>
       <section className={thread ? "" : "hidden md:block"}>
@@ -120,184 +131,6 @@ function Messages() {
         )}
       </section>
     </div>
-  );
-}
-
-function ChatList({
-  items,
-  activeId,
-  onOpen,
-  onRemoved,
-}: {
-  items: ConversationCard[];
-  activeId?: number;
-  onOpen: (id: number | undefined) => void;
-  onRemoved: () => void;
-}) {
-  const groups = items.filter((c) => c.kind === "group");
-  const directs = items.filter((c) => c.kind === "direct");
-
-  return (
-    <div className="grid gap-5">
-      {directs.length ? (
-        <section>
-          <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">People</h2>
-          <ul className="grid gap-2">
-            {directs.map((c) => (
-              <SwipeChatRow key={c.id} c={c} active={activeId === c.id} onOpen={() => onOpen(c.id)} onRemoved={onRemoved} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {groups.length ? (
-        <section>
-          <h2 className="mb-2 px-1 text-xs font-bold uppercase tracking-wider text-muted">Groups</h2>
-          <ul className="grid gap-2">
-            {groups.map((c) => (
-              <SwipeChatRow key={c.id} c={c} active={activeId === c.id} onOpen={() => onOpen(c.id)} onRemoved={onRemoved} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function SwipeChatRow({
-  c,
-  active,
-  onOpen,
-  onRemoved,
-}: {
-  c: ConversationCard;
-  active: boolean;
-  onOpen: () => void;
-  onRemoved: () => void;
-}) {
-  const [offset, setOffset] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const startX = useRef(0);
-  const dragging = useRef(false);
-
-  async function remove() {
-    setBusy(true);
-    try {
-      await unwrap(leaveConversation({ data: { conversationId: c.id } }));
-      toast.success(c.kind === "group" ? "Left group" : "Chat removed");
-      onRemoved();
-    } catch (reason) {
-      toast.error(failureMessage(reason));
-      setOffset(0);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <li className="relative overflow-hidden rounded-2xl">
-      <div className="absolute inset-y-0 right-0 flex w-24 items-stretch">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void remove()}
-          className="flex flex-1 flex-col items-center justify-center gap-1 bg-danger text-xs font-bold text-white"
-        >
-          <Trash2 className="size-5" />
-          {c.kind === "group" ? "Leave" : "Delete"}
-        </button>
-      </div>
-      <button
-        type="button"
-        onClick={() => {
-          if (Math.abs(offset) > 8) return;
-          onOpen();
-        }}
-        onTouchStart={(e) => {
-          startX.current = e.touches[0]?.clientX ?? 0;
-          dragging.current = true;
-        }}
-        onTouchMove={(e) => {
-          if (!dragging.current) return;
-          const x = e.touches[0]?.clientX ?? startX.current;
-          const dx = Math.min(0, Math.max(-96, x - startX.current));
-          setOffset(dx);
-        }}
-        onTouchEnd={() => {
-          dragging.current = false;
-          setOffset((cur) => (cur < -48 ? -96 : 0));
-        }}
-        onMouseDown={(e) => {
-          startX.current = e.clientX;
-          dragging.current = true;
-        }}
-        onMouseMove={(e) => {
-          if (!dragging.current || e.buttons !== 1) return;
-          const dx = Math.min(0, Math.max(-96, e.clientX - startX.current));
-          setOffset(dx);
-        }}
-        onMouseUp={() => {
-          dragging.current = false;
-          setOffset((cur) => (cur < -48 ? -96 : 0));
-        }}
-        onMouseLeave={() => {
-          if (dragging.current) {
-            dragging.current = false;
-            setOffset((cur) => (cur < -48 ? -96 : 0));
-          }
-        }}
-        className={`relative z-10 flex w-full items-center gap-3 border border-line bg-card p-3 text-left shadow-sm transition ${
-          active ? "border-denim ring-2 ring-denim/30" : ""
-        }`}
-        style={{ transform: `translateX(${offset}px)`, transition: dragging.current ? "none" : "transform 0.2s ease" }}
-      >
-        <div className="relative shrink-0">
-          {c.kind === "group" ? (
-            <span className="grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-denim to-navy text-on-denim shadow-md">
-              <Users className="size-6" />
-            </span>
-          ) : (
-            <span className="block overflow-hidden rounded-2xl shadow-md ring-1 ring-line">
-              <AvatarImg name={c.title} src={c.peerAvatar} size="size-14" />
-            </span>
-          )}
-          {c.peerOnline ? (
-            <span className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-2 border-card bg-emerald-500" />
-          ) : null}
-        </div>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-base font-semibold">{c.title}</span>
-            <span className="shrink-0 text-[11px] text-muted">{c.lastAt ? ago(c.lastAt) : ""}</span>
-          </span>
-          <span className="mt-0.5 flex items-center gap-1 truncate text-sm">
-            {c.peerRecording ? (
-              <span className="flex items-center gap-1 font-medium text-emerald-600">
-                <Mic className="size-3.5" /> recording…
-              </span>
-            ) : c.peerTyping ? (
-              <span className="flex items-center gap-1 font-medium text-denim-deep">
-                <span className="inline-flex gap-0.5">
-                  <span className="size-1 animate-bounce rounded-full bg-denim [animation-delay:0ms]" />
-                  <span className="size-1 animate-bounce rounded-full bg-denim [animation-delay:120ms]" />
-                  <span className="size-1 animate-bounce rounded-full bg-denim [animation-delay:240ms]" />
-                </span>
-                typing…
-              </span>
-            ) : (
-              <span className="truncate text-muted">
-                {c.kind === "group" && c.others ? `${c.others} · ` : ""}
-                {c.lastBody || "No messages yet"}
-              </span>
-            )}
-          </span>
-        </span>
-        {c.unread > 0 ? (
-          <span className="grid min-w-6 place-items-center rounded-full bg-denim px-2 py-0.5 text-xs font-bold text-on-denim">
-            {c.unread > 99 ? "99+" : c.unread}
-          </span>
-        ) : null}
-      </button>
-    </li>
   );
 }
 
@@ -380,11 +213,6 @@ function attachKind(url: string | null | undefined): "image" | "audio" | "pdf" |
 function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead: () => void }) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<"direct" | "group">("direct");
-  const [peerAvatar, setPeerAvatar] = useState<string | null>(null);
-  const [peerOnline, setPeerOnline] = useState(false);
-  const [peerTyping, setPeerTyping] = useState(false);
-  const [peerRecording, setPeerRecording] = useState(false);
-  const [peerLastSeen, setPeerLastSeen] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -400,7 +228,6 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
   const seen = useRef(0);
   const lastSig = useRef("");
   const draft = useRef("");
-  const typingTimer = useRef<number | null>(null);
   draft.current = body;
 
   const load = useCallback(async () => {
@@ -408,11 +235,6 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
       const result = await unwrap(getThread({ data: { conversationId: id } }));
       setTitle(result.conversation.title);
       setKind(result.conversation.kind === "group" ? "group" : "direct");
-      setPeerAvatar((result.conversation as { peerAvatar?: string | null }).peerAvatar ?? null);
-      setPeerOnline(Boolean((result.conversation as { peerOnline?: boolean }).peerOnline));
-      setPeerTyping(Boolean((result.conversation as { peerTyping?: boolean }).peerTyping));
-      setPeerRecording(Boolean((result.conversation as { peerRecording?: boolean }).peerRecording));
-      setPeerLastSeen((result.conversation as { peerLastSeen?: string | null }).peerLastSeen ?? null);
       setError(null);
       const tail = result.messages[result.messages.length - 1];
       const sig = `${result.messages.length}:${tail?.id ?? 0}:${tail?.removed ? 1 : 0}`;
@@ -432,8 +254,8 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
   useEffect(() => {
     void load();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 4000);
+      if (document.visibilityState === "visible" && !draft.current.trim() && !recording) void load();
+    }, 15000);
     return () => window.clearInterval(timer);
   }, [load, recording]);
 
@@ -444,38 +266,10 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
     }
   }, [messages.length]);
 
-  async function signalPresence(typing?: boolean, isRecording?: boolean) {
-    try {
-      await unwrap(
-        setChatPresence({
-          data: {
-            conversationId: id,
-            typing: Boolean(typing),
-            recording: Boolean(isRecording),
-          },
-        }),
-      );
-    } catch {
-      /* ignore presence errors */
-    }
-  }
-
-  function onBodyChange(value: string) {
-    setBody(value);
-    if (typingTimer.current) window.clearTimeout(typingTimer.current);
-    if (value.trim()) {
-      void signalPresence(true, false);
-      typingTimer.current = window.setTimeout(() => void signalPresence(false, false), 5000);
-    } else {
-      void signalPresence(false, false);
-    }
-  }
-
   async function send(event?: FormEvent) {
     event?.preventDefault();
     if (!body.trim() && !pendingFile) return;
     setSending(true);
-    void signalPresence(false, false);
     try {
       await unwrap(
         sendMessage({
@@ -528,7 +322,6 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
     if (recording && mediaRecorder.current) {
       mediaRecorder.current.stop();
       setRecording(false);
-      void signalPresence(false, false);
       return;
     }
     try {
@@ -558,53 +351,38 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
       mediaRecorder.current = rec;
       rec.start();
       setRecording(true);
-      void signalPresence(false, true);
     } catch {
       toast.error("Microphone permission is needed for voice notes.");
     }
   }
 
   return (
-    <div className="flex h-[100dvh] min-h-[28rem] flex-col overflow-hidden bg-card md:h-[calc(100vh-2rem)] md:rounded-2xl md:border md:border-line">
-      <header className="flex items-center gap-2 border-b border-line bg-card px-2 py-2.5 shadow-sm">
-        <button type="button" aria-label="Back" onClick={onBack} className="grid size-10 place-items-center rounded-full hover:bg-sand-soft">
+    <div className="flex h-[calc(100vh-8.5rem)] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-line bg-card md:h-[calc(100vh-7rem)]">
+      <header className="flex items-center gap-2 border-b border-line bg-gradient-to-r from-navy to-denim-deep px-2 py-2.5 text-on-denim">
+        <button type="button" aria-label="Back" onClick={onBack} className="grid size-10 place-items-center rounded-full hover:bg-white/10 md:hidden">
           <ArrowLeft className="size-5" />
         </button>
         <div className="relative shrink-0">
           {kind === "group" ? (
-            <span className="grid size-10 place-items-center rounded-full bg-denim-soft text-denim-deep">
+            <span className="grid size-10 place-items-center rounded-full bg-white/20">
               <Users className="size-5" />
             </span>
           ) : (
-            <AvatarImg name={title || "?"} src={peerAvatar} size="size-10" />
+            <Avatar name={title || "?"} size="size-10" />
           )}
-          {peerOnline ? (
-            <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-card bg-emerald-500" />
-          ) : null}
+          <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-denim-deep bg-emerald-400" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-semibold leading-tight">{title || "Chat"}</h2>
-          <p className={`text-[11px] ${peerRecording ? "font-medium text-emerald-600" : peerTyping ? "font-medium text-denim-deep" : "text-muted"}`}>
-            {peerRecording
-              ? "recording audio…"
-              : peerTyping
-                ? "typing…"
-                : peerOnline
-                  ? "online"
-                  : peerLastSeen
-                    ? `last seen ${ago(peerLastSeen)}`
-                    : kind === "group"
-                      ? "Group chat"
-                      : "offline"}
-          </p>
+          <p className="text-[11px] text-on-denim/80">{kind === "group" ? "Group · Online" : "Online now"}</p>
         </div>
-        <button type="button" className="grid size-9 place-items-center rounded-full text-muted hover:bg-sand-soft" aria-label="Call">
+        <button type="button" className="grid size-9 place-items-center rounded-full hover:bg-white/10" aria-label="Call">
           <Phone className="size-4" />
         </button>
-        <button type="button" className="grid size-9 place-items-center rounded-full text-muted hover:bg-sand-soft" aria-label="Video">
+        <button type="button" className="grid size-9 place-items-center rounded-full hover:bg-white/10" aria-label="Video">
           <Video className="size-4" />
         </button>
-        <button type="button" className="grid size-9 place-items-center rounded-full text-muted hover:bg-sand-soft" aria-label="More">
+        <button type="button" className="grid size-9 place-items-center rounded-full hover:bg-white/10" aria-label="More">
           <MoreVertical className="size-4" />
         </button>
       </header>
@@ -704,7 +482,7 @@ function Thread({ id, onBack, onRead }: { id: number; onBack: () => void; onRead
           <input
             className={`${input} flex-1 rounded-full border-line py-2.5`}
             value={body}
-            onChange={(e) => onBodyChange(e.target.value)}
+            onChange={(e) => setBody(e.target.value)}
             placeholder="Type a message..."
             aria-label="Message"
             maxLength={4000}
